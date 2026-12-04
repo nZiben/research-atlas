@@ -1,8 +1,6 @@
 name: Refresh literature
 
 on:
-  schedule:
-    - cron: '17 2 * * 1'
   workflow_dispatch:
 
 permissions:
@@ -32,7 +30,7 @@ jobs:
       - name: Check invariants
         run: python -m unittest discover -s tests -q
       - name: Discover submissions and revised versions
-        run: python -m review_forge.refresh --force
+        run: python -m review_forge.refresh
       - name: Validate refreshed corpus
         run: python -m unittest discover -s tests -q
       - name: Build read-only library

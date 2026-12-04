@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 import ipaddress
 import json
 import socket
@@ -46,7 +48,7 @@ class HTTP:
         public_url(url)
         host = urlsplit(url).hostname
         opener = urllib.request.build_opener(SourceRedirect())
-        for attempt in range(3):
+        for attempt in range(5):
             time.sleep(max(0.0, delay - (time.monotonic() - self.last.get(host, 0))))
             self.last[host] = time.monotonic()
             request = urllib.request.Request(url, headers={"User-Agent": "ReviewForge/0.1 (local literature research)", **(headers or {})})
@@ -57,12 +59,20 @@ class HTTP:
                     raise ReviewError(f"Source exceeds the {max_bytes}-byte download limit.")
                 return data
             except urllib.error.HTTPError as exc:
-                if exc.code not in {429, 500, 502, 503, 504} or attempt == 2:
+                if exc.code not in {429, 500, 502, 503, 504} or attempt == 4:
                     raise ReviewError(f"Source HTTP {exc.code} from {host}.") from exc
                 retry = exc.headers.get("Retry-After", "")
-                time.sleep(min(60, float(retry)) if retry.isdigit() else 2 ** (attempt + 1))
+                wait = 10 * 3 ** attempt
+                try:
+                    wait = max(wait, float(retry) if retry.isdigit() else
+                               (parsedate_to_datetime(retry) - datetime.now(timezone.utc)).total_seconds())
+                except (TypeError, ValueError, OverflowError):
+                    pass
+                if wait > 300:
+                    raise ReviewError(f"Source from {host} requests a long cooldown; retry after Retry-After expires.") from exc
+                time.sleep(wait)
             except (urllib.error.URLError, TimeoutError, OSError) as exc:
-                if attempt == 2:
+                if attempt == 4:
                     raise ReviewError(f"Source network error from {host}; retry later.") from exc
                 time.sleep(2 ** (attempt + 1))
         raise ReviewError("Source request failed.")

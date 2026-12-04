@@ -86,12 +86,17 @@ def refresh(plan: dict, previous: dict, cache: Path, checked_at: str, page_size=
                 url = 'https://export.arxiv.org/api/query?' + urlencode({'search_query': bounded, 'start': page * page_size,
                     'max_results': page_size, 'sortBy': sort, 'sortOrder': 'descending'})
                 cached = cache / (digest([url, checked_at]) + '.xml')
-                if cached.exists():
-                    raw = cached.read_bytes()
-                else:
+                raw = cached.read_bytes() if cached.exists() else None
+                if raw is not None:
+                    try:
+                        incoming, total = read_page(raw)
+                    except ReviewError:
+                        # An interrupted or non-feed cache entry must not poison retries.
+                        raw = None
+                if raw is None:
                     raw = http.get(url, delay=3.1)
+                    incoming, total = read_page(raw)
                     write_bytes(cached, raw)
-                incoming, total = read_page(raw)
                 if total < 0 or (not incoming and total > page * page_size):
                     raise ReviewError('Incomplete arXiv page; refusing to advance the discovery watermark.')
                 if incoming and all(p['arxiv_id'] in seen_ids for p in incoming):

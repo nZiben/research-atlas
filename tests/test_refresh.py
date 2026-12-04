@@ -74,6 +74,9 @@ class DiscoveryRefresh(unittest.TestCase):
                     refresh(self.plan, self.data, Path(temp), self.checked, **kwargs)
 
     def test_new_topic_with_no_matches_is_valid_and_preserves_other_records(self):
+        # Isolate the empty-topic boundary from the changing real bibliography.
+        for topic in ('human-agency', 'shared-memory'):
+            self.data['topics'][topic] = []
         before = copy.deepcopy(self.data)
         # Technical empty-result boundary, not a publication or a claimed live API run.
         with tempfile.TemporaryDirectory() as temp, patch('review_forge.refresh.HTTP.get', return_value=b''), patch('review_forge.refresh.read_page', return_value=([], 0)):

@@ -1,7 +1,7 @@
 {
   "kind": "review-forge-public-site",
   "files": {
-    "app.js": "05fe6d764da07611a7064555655e5ce1a2084ee2e43837f678cce2a58b8e11fd",
+    "app.js": "d271d48c6e8cbfae489bee0b5e318c4c39a16cf38d4d9f384a12cd24f065253f",
     "data/discovery.json": "7d5b8306bc0d3a7f2db62ff11e27c62d3e95e39ccff9577fc7e4feef7ccce5e3",
     "data/library.json": "6df61f259cb2e678c7df1d9d259861b49cb464e2af213f69d1f158326e8b139f",
     "data/reviews/agents/editorial-2026-11-13.json": "7cb0f292d958451900d30c52f3842610dffeedb996dd18700734c99ea2532709",
@@ -71,9 +71,9 @@
     "exports/shared-memory/editorial-2026-11-22.2/references.bib": "8808962539cae20351c01cfbaa63786f1f2efcf84987b5312653f6ebe25eff2a",
     "exports/vision/editorial-2026-11-13/index.html": "58ae1bfc12cb5528477b7fb2e6ad1de5116dcd46cb1b50bf9ce6581602a674b5",
     "exports/vision/editorial-2026-11-13/references.bib": "a7a5998e23e91028e6c7f2cf85b43eff23089667bc7ca8a7ffd62b01b9ad4635",
-    "index.html": "63ea6e278192ae42d7a22e82917262955273de4da181c2f509100eff7e4bf779",
+    "index.html": "449cfd6b77f9fe31346cd622cec3737a2e7e81ee4e0a7f6bbc76d77040890ebe",
     "mark.svg": "0b0223a5be0c67a3c8fe3c9a78cc817a8a4fda609ca495427aede09f1f185bfb",
-    "related.html": "1b6b617ff9584e3f32e16b71e1e05d2f6ed54cd4817ae8f849192b5336397ae8",
-    "style.css": "b286f3584f978b218543fdc50b774bf4f0ea52be39847421dd7dda7fe452dd35"
+    "related.html": "7d2298250e4f354f97e88a63ce24cfde5a47695d84ddafe98e6638bd92d5a96c",
+    "style.css": "3ff2d9590e7a36c8156c93889b0c7c44efb58f0a751d674bbd3ddec97fa8f529"
   }
 }

@@ -73,6 +73,8 @@ def load_editorial(path: Path) -> dict | None:
         for item in [concept['definition'], *concept['statements'], *concept['disagreements']]:
             statement(item)
     need(data['comparison'] and data['quality']['warnings'], 'Missing comparison or limitations.')
+    compared = [row['paper_id'] for row in data['comparison']]
+    need(len(compared) == len(set(compared)) and set(compared) == set(papers), 'Comparison must cover every reviewed paper exactly once.')
     for row in data['comparison']:
         need(row['paper_id'] in papers and row['method'] and row['guarantee'] and row['setup'], 'Invalid comparison row.')
         need(row['claim_ids'] and all(cid in claims and claims[cid]['paper_id'] == row['paper_id'] for cid in row['claim_ids']), 'Comparison needs evidence from its paper.')

@@ -107,6 +107,13 @@ def build_site(library: Path, destination: Path) -> Path:
     try:
         for name in ("index.html", "app.js", "style.css", "mark.svg", "related.html"):
             shutil.copyfile(WEB / name, temporary / name)
+        # Version asset URLs by content so published fixes do not reuse cached code.
+        for name in ('index.html', 'related.html'):
+            path = temporary / name
+            content = path.read_text(encoding='utf-8')
+            content = re.sub(r'((?:src|href)="\./(app\.js|style\.css))(?:\?[^"]*)?"',
+                             lambda m: m[1] + '?v=' + digest((temporary / m[2]).read_bytes())[:16] + '"', content)
+            write_text(path, content)
         summaries = []
         for topic in topics():
             topic_id = topic["id"]
@@ -169,7 +176,7 @@ def build_site(library: Path, destination: Path) -> Path:
                        "questions": current["review"]["questions"] if current else topic["questions"],
                        "has_review": current is not None, "snapshot_id": current["snapshot_id"] if current else None,
                        "review_papers": len(current['papers']) if current else 0,
-                       "papers": len(papers), "bibliography_checked_at": reading["checked_at"] if reading["topics"].get(topic_id) else None,
+                       "papers": len(papers), "bibliography_checked_at": reading["checked_at"] if reading["topics"].get(topic_id) or topic_id in reading.get("last_update", {}).get("topics", {}) else None,
                        "bibliography_coverage": coverage,
                        "discovery": reading.get('last_update', {}).get('topics', {}).get(topic_id),
                        "updated_at": versions[-1]["released_at"] if versions else None}

@@ -1,7 +1,7 @@
 'use strict';
 
 const $ = selector => document.querySelector(selector);
-const state = {data:null, topic:null, detail:null, view:'overview', request:0};
+const state = {data:null, topic:null, detail:null, view:'overview', reading:'brief', request:0};
 
 function el(tag, attrs={}, ...children) {
   const node = document.createElement(tag);
@@ -18,7 +18,7 @@ function el(tag, attrs={}, ...children) {
 
 function date(value, includeTime=false) {
   if (!value) return 'Ещё не проверялось';
-  const stamp = new Date(value);
+  const stamp = new Date(/^\d{4}-\d{2}-\d{2}$/.test(value) ? value+'T00:00:00' : value);
   if (Number.isNaN(stamp.getTime())) return value;
   return stamp.toLocaleDateString('ru-RU',{day:'numeric',month:'short',year:'numeric', ...(includeTime ? {hour:'2-digit',minute:'2-digit'} : {})});
 }
@@ -44,7 +44,7 @@ function renderHeader() {
   $('#review-status').textContent = topic.has_review ? 'Обзор опубликован' : 'Есть только библиография';
   $('#cadence').textContent = topic.has_review ? topic.review_papers+' разобранных работ' : topic.papers+' кандидатов';
   $('#last-updated').textContent = topic.updated_at ? 'Обзор: '+date(topic.updated_at) : '';
-  $('#source-count').textContent = topic.papers;
+  $('#source-count').textContent = topic.has_review ? topic.review_papers : topic.papers;
   document.title = `${topic.reader_title || topic.topic} · Research Atlas`;
 }
 
@@ -66,10 +66,23 @@ function renderHome(archive=false) {
   $('#home-panel').replaceChildren(heading,cards,method);
 }
 
-function showSection(key) {
-  state.view='overview'; renderPanel(); setReadingLevel('detail');
-  document.getElementById('section-'+key)?.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth'});
+function decodeRoute(hash) {
+  const parts=hash.replace(/^#/, '').split('/');
+  const id=parts[0];
+  if (id && !/^[a-z0-9-]+$/.test(id)) return null;
+  if (parts.length===1) return {id,view:'overview',target:null};
+  if (parts.length===2 && ['overview','map','sources','history'].includes(parts[1])) return {id,view:parts[1],target:null};
+  if (parts.length===3 && ['section','claim'].includes(parts[1]) && /^[a-z0-9-]+$/.test(parts[2]))
+    return {id,view:'overview',target:{kind:parts[1],id:parts[2]}};
+  return null;
 }
+
+function navigate(path) {
+  if (location.hash==='#'+path) route(); else location.hash=path;
+}
+
+function showSection(key) { navigate(state.topic+'/section/'+key); }
+function showClaim(id) { navigate(state.topic+'/claim/'+id); }
 
 function renderQuestionMap(review) {
   if (!review) return emptyPanel('','Пока нет разбора.','Карта появится после чтения источников.');
@@ -90,17 +103,12 @@ function citation(claimId, claims, papers) {
   const claim = claims.get(claimId), number = claim ? papers.findIndex(p=>p.id === claim.paper_id)+1 : 0;
   if (!claim || !number) return el('span',{class:'review-notice'},'Ссылка требует проверки');
   return el('button',{class:'citation',title:papers[number-1].title,'aria-label':'Показать доказательство: '+papers[number-1].title,onClick:()=>{
-    if (state.view !== 'overview') {state.view='overview';renderPanel();}
-    const target = document.getElementById('claim-'+claimId);
-    if (!target) return;
-    setReadingLevel('detail');
-    const details = target.closest('details'); if (details) details.open = true;
-    target.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'center'});
-    target.focus({preventScroll:true});
+    showClaim(claimId);
   }},'['+number+']');
 }
 
 function setReadingLevel(level) {
+  state.reading=level;
   document.querySelector('.review-article')?.classList.toggle('brief-mode',level === 'brief');
   document.querySelectorAll('[data-reading-level]').forEach(button=>button.setAttribute('aria-pressed',String(button.dataset.readingLevel === level)));
 }
@@ -134,9 +142,9 @@ function scientificItem(item, claims, papers) {
 function renderReview(review, topic) {
   const papers = review.papers, claims = new Map(review.cards.flatMap(card=>card.claims.map(claim=>[claim.id,claim])));
   const layered = review.synthesis.sections.some(section=>section.key==='brief');
-  const article = el('article',{class:'review-article'+(layered?' brief-mode':'')},el('div',{class:'review-notice'},'Разбор выбранных источников. Независимая экспертная рецензия и собственное воспроизведение экспериментов не выполнялись.'));
+  const article = el('article',{class:'review-article'+(layered && state.reading==='brief'?' brief-mode':'')},el('div',{class:'review-notice'},'Разбор выбранных источников. Независимая экспертная рецензия и собственное воспроизведение экспериментов не выполнялись.'));
   if (layered) article.append(el('div',{class:'reading-levels','aria-label':'Глубина чтения'},
-    ...[['brief','За минуту'],['detail','Подробный разбор и таблица']].map(([level,label])=>el('button',{'data-reading-level':level,'aria-pressed':String(level==='brief'),onClick:()=>setReadingLevel(level)},label))));
+    ...[['brief','За минуту'],['detail','Подробный разбор и таблица']].map(([level,label])=>el('button',{'data-reading-level':level,'aria-pressed':String(level===state.reading),onClick:()=>setReadingLevel(level)},label))));
   for (const section of review.synthesis.sections) article.append(el('section',{class:'review-section','data-key':section.key,id:'section-'+section.key},el('h2',{},section.title),section.items.map(item=>scientificItem(item,claims,papers)),
     section.key==='comparison' && review.comparison ? comparisonTable(review,claims,papers) : null));
   const evidencePanel = el('section',{class:'evidence-panel'},el('h2',{},'Доказательства и цитаты'));
@@ -150,7 +158,7 @@ function renderReview(review, topic) {
   }
   article.append(evidencePanel);
   if (review.quality.warnings?.length) article.append(el('details',{class:'review-limits'},el('summary',{},'Границы и статус проверки обзора'),review.quality.warnings.map(w=>el('p',{},w))));
-  const sidebar = el('aside',{class:'review-sidebar'},el('div',{class:'section-nav'},el('div',{class:'panel-kicker'},`СТАТЬИ: ${papers.length} · ПОНЯТИЯ: ${review.synthesis.concepts.length}`),review.synthesis.sections.map(section=>el('a',{href:'#section-'+section.key,onClick:event=>{event.preventDefault();setReadingLevel('detail');document.getElementById('section-'+section.key)?.scrollIntoView({behavior:'smooth'});}},section.title)),el('div',{class:'panel-kicker'},'КАРТОЧКИ ПОНЯТИЙ'),el('div',{class:'concept-list'},review.synthesis.concepts.map(concept=>el('details',{},el('summary',{},concept.name),scientificItem(concept.definition,claims,papers),concept.statements.map(item=>scientificItem(item,claims,papers)))))));
+  const sidebar = el('aside',{class:'review-sidebar'},el('div',{class:'section-nav'},el('div',{class:'panel-kicker'},`СТАТЬИ: ${papers.length} · ПОНЯТИЯ: ${review.synthesis.concepts.length}`),review.synthesis.sections.map(section=>el('a',{href:'#'+topic.id+'/section/'+section.key},section.title)),el('div',{class:'panel-kicker'},'КАРТОЧКИ ПОНЯТИЙ'),el('div',{class:'concept-list'},review.synthesis.concepts.map(concept=>el('details',{},el('summary',{},concept.name),scientificItem(concept.definition,claims,papers),concept.statements.map(item=>scientificItem(item,claims,papers)))))));
   const base = './exports/'+topic.id+'/'+review.snapshot_id+'/';
   sidebar.append(el('div',{class:'review-downloads'},el('a',{href:base+'index.html',target:'_blank',rel:'noreferrer'},'Отдельная страница ↗'),el('a',{href:base+'references.bib',download:'references.bib'},'BibTeX ↓')));
   return el('div',{class:'review-layout'},article,sidebar);
@@ -164,11 +172,11 @@ const discoveryLabels = {relevance:'Методы и постановка зад�
 
 function coveragePanel(topic) {
   const c = topic.bibliography_coverage;
-  if (!c?.count) return null;
+  if (!c) return null;
   return el('section',{class:'coverage-panel'},el('div',{class:'panel-kicker'},'ОХВАТ ПОИСКОВОГО КОРПУСА'),
     topic.discovery ? el('p',{},'Последняя проверка: '+date(topic.bibliography_checked_at)+' · Новых кандидатов: '+topic.discovery.added+'; новых версий: '+topic.discovery.updated+'. Выводы обзора автоматически не менялись.') : null,
-    el('h3',{},c.count+' записей · '+c.first_year+'–'+c.last_year),
-    el('p',{},'Годы: '+Object.entries(c.years).map(([year,count])=>year+': '+count).join(' · ')),
+    el('h3',{},c.count ? c.count+' кандидатов · '+c.first_year+'–'+c.last_year : 'Дополнительных кандидатов пока нет'),
+    c.count ? el('p',{},'Годы: '+Object.entries(c.years).map(([year,count])=>year+': '+count).join(' · ')) : null,
     el('p',{},Object.entries(c.groups).map(([key,count])=>discoveryLabels[key]+': '+count).join(' · ')),
     c.searches ? el('p',{},'Поисковых стратегий: '+c.searches+'. Усечённых выдач: '+c.truncated_searches+'. Дополнительные совпадения остались за пределами этого корпуса.') : null,
     el('p',{},'Одна работа может попасть в несколько поисковых групп. Для этих дополнительных кандидатов проверены метаданные; полные тексты ещё не разобраны. Полнота охвата не установлена.'),
@@ -178,6 +186,8 @@ function coveragePanel(topic) {
 function renderSources(topic) {
   const papers = state.detail.papers;
   if (!papers.length) return emptyPanel('≋','Источники появятся вместе с обзором.','Поиск и подготовка выполняются редакцией отдельно от сайта.');
+  const reviewedCount=papers.filter(p=>p.decision!=='reading_list').length, candidateCount=papers.length-reviewedCount;
+  const claimByPaper=new Map((state.detail.review?.cards||[]).map(c=>[c.paper_id,c.claims[0]?.id]));
   const list = el('ul',{class:'source-list'}), wrap = el('section');
   const search = el('input',{type:'search',placeholder:'Название или автор','aria-label':'Фильтр опубликованных источников'});
   const years = [...new Set(papers.map(p=>p.year).filter(Boolean))].sort((a,b)=>b-a);
@@ -186,7 +196,7 @@ function renderSources(topic) {
   const taxonomy=new Map((state.detail.review?.comparison||[]).map(row=>[row.paper_id,row]));
   const themes=[...new Set([...taxonomy.values()].map(row=>row.theme).filter(Boolean))];
   const theme=el('select',{'aria-label':'Подтема источников'},el('option',{value:''},'Все подтемы'),themes.map(t=>el('option',{value:t},t)));
-  const status = el('select',{'aria-label':'Статус разбора источника'},el('option',{value:'reviewed'},'Разобранные работы'),el('option',{value:'candidates'},'Кандидаты'),el('option',{value:'all'},'Все записи'));
+  const status = el('select',{'aria-label':'Статус разбора источника'},el('option',{value:'reviewed'},'Разобранные работы ('+reviewedCount+')'),el('option',{value:'candidates'},'Кандидаты ('+candidateCount+')'),el('option',{value:'all'},'Все записи ('+papers.length+')'));
   if (!state.detail.review) status.value='all';
   const order = el('select',{'aria-label':'Порядок источников'},el('option',{value:'newest'},'Сначала новые'),el('option',{value:'oldest'},'Сначала ранние'));
   const summary = el('span',{class:'source-summary'}), more = el('button',{class:'button secondary',type:'button'},'Показать ещё');
@@ -199,11 +209,14 @@ function renderSources(topic) {
       && (status.value==='all' || (status.value==='candidates' ? p.decision==='reading_list' : p.decision!=='reading_list'))
       && (!year.value || String(p.year)===year.value) && (!group.value || (p.discovery_groups||[]).includes(group.value)))
       .sort((a,b)=>order.value==='oldest' ? (a.published_at||String(a.year)).localeCompare(b.published_at||String(b.year)) : (b.published_at||String(b.year)).localeCompare(a.published_at||String(a.year)));
-    summary.textContent = `Показано ${Math.min(visible,shown.length)} из ${shown.length} · всего в разделе ${papers.length}`;
+    summary.textContent = `Показано ${Math.min(visible,shown.length)} из ${shown.length} · разобрано ${reviewedCount} · кандидатов ${candidateCount}`;
     list.replaceChildren(...shown.slice(0,visible).map(paper=>{
       const url = safeURL(paper.url), title = url ? el('a',{href:url,target:'_blank',rel:'noreferrer'},paper.title+' ↗') : paper.title;
       return el('li',{class:'source-card'},el('div',{class:'source-meta'},paper.published_at ? date(paper.published_at) : paper.year||'Год не указан',el('span',{class:'source-status'},labels[paper.decision]||paper.decision)),el('h3',{},title),taxonomy.get(paper.id)?.study_type ? el('p',{class:'study-type'},taxonomy.get(paper.id).study_type+' · '+taxonomy.get(paper.id).theme) : null,el('p',{},(paper.authors||[]).join(', ')),paper.arxiv_id ? el('p',{},'arXiv: '+paper.arxiv_id+(paper.updated_at ? ' · версия '+date(paper.updated_at) : '')) : null,
         paper.discovery_groups?.length ? el('p',{},'Найдено: '+paper.discovery_groups.map(key=>discoveryLabels[key]||key).join(' · ')) : null,
+        claimByPaper.get(paper.id) ? el('button',{class:'text-button',type:'button',onClick:()=>showClaim(claimByPaper.get(paper.id))},'Открыть разбор этой работы') : null,
+        paper.read_sections ? el('details',{},el('summary',{},'Что прочитано и проверено'),el('p',{},paper.read_sections),
+          el('p',{},'Дата разбора: '+date(paper.checked_at)),el('p',{class:'source-checksum'},'SHA-256 сохранённого источника: '+paper.source_sha256)) : null,
         paper.added_at ? el('p',{},'Добавлено в каталог: '+date(paper.added_at)) : null,
         paper.available_arxiv_id ? el('p',{class:'review-notice'},'Обзор использует '+paper.arxiv_id+'. Доступна более новая версия: ',el('a',{href:'https://arxiv.org/abs/'+paper.available_arxiv_id,target:'_blank',rel:'noreferrer'},paper.available_arxiv_id+' ↗')) : null);
     }));
@@ -212,7 +225,7 @@ function renderSources(topic) {
   }
   for (const control of [search,year,group,order,status,theme]) control.addEventListener(control===search?'input':'change',()=>{visible=25;render();});
   more.addEventListener('click',()=>{visible+=25;render();});
-  if (papers.some(p=>p.decision==='reading_list')) wrap.append(el('details',{},el('summary',{},'Автоматический поиск: охват и ограничения'),coveragePanel(topic)),el('p',{class:'review-notice'},(topic.has_review ? topic.review_papers+' работ разобраны в опубликованном обзоре; остальные записи — дополнительные кандидаты. ' : 'Поисковый корпус для будущего обзора. ')+'Включение в выдачу не подтверждает научную значимость или качество работы. Дата поиска: '+date(topic.bibliography_checked_at)));
+  if (topic.bibliography_checked_at || candidateCount) wrap.append(el('details',{},el('summary',{},'Автоматический поиск: охват и ограничения'),coveragePanel(topic)),el('p',{class:'review-notice'},(topic.has_review ? topic.review_papers+' работ разобраны в опубликованном обзоре; остальные записи — дополнительные кандидаты. ' : 'Поисковый корпус для будущего обзора. ')+'Кандидаты не являются доказательствами выводов обзора. Дата поиска: '+date(topic.bibliography_checked_at)));
   wrap.append(el('div',{class:'source-filters'},search,status,themes.length ? theme : null,year,group,order),el('div',{class:'source-toolbar'},summary,el('a',{href:'./exports/reading-lists/'+topic.id+'/references.bib',download:'references.bib'},'Скачать BibTeX ↓')),list,more);
   render();
   return wrap;
@@ -237,29 +250,51 @@ function renderPanel() {
   panel.replaceChildren(state.view === 'map' ? renderQuestionMap(state.detail.review) : state.view === 'sources' ? renderSources(topic) : state.view === 'history' ? renderHistory(topic) : state.detail.review ? renderReview(state.detail.review,topic) : emptyPanel('','Обзор ещё не опубликован.','Доступные кандидаты находятся во вкладке «Источники».'));
 }
 
-async function selectTopic(id) {
-  if (!state.data.topics.some(topic=>topic.id===id)) id=state.data.topics[0].id;
-  const request = ++state.request; state.topic=id;state.detail=null;state.view='overview'; window.scrollTo(0,0);
-  $('#home-panel').hidden=true;$('#reader').hidden=false;renderHeader();renderPanel();
-  try {const detail = await readData('./data/topics/'+id+'.json');if (request!==state.request) return;state.detail=detail;renderPanel();}
-  catch(error) {if (request===state.request) $('#view-panel').replaceChildren(emptyPanel('!','Не удалось прочитать тему.',error.message));}
+async function selectTopic(id, navigation={view:'overview',target:null}) {
+  const reused=state.topic===id ? state.detail : null;
+  if (state.topic!==id) state.reading='brief';
+  if (navigation.target) state.reading='detail';
+  const request=++state.request; state.topic=id; state.detail=reused; state.view=navigation.view;
+  window.scrollTo(0,0);
+  $('#home-panel').hidden=true; $('#reader').hidden=false; renderHeader(); renderPanel();
+  try {
+    if (!reused) {
+      const detail=await readData('./data/topics/'+id+'.json');
+      if (request!==state.request) return;
+      state.detail=detail; renderPanel();
+    }
+    if (navigation.target) {
+      const {kind,id:targetId}=navigation.target;
+      const target=document.getElementById((kind==='claim'?'claim-':'section-')+targetId);
+      if (target) {
+        const details=target.closest('details'); if (details) details.open=true;
+        target.scrollIntoView({behavior:window.matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'start'});
+        if(kind==='claim') target.focus({preventScroll:true});
+      } else $('#view-panel').prepend(el('p',{role:'status'},'Фрагмент по этой ссылке не найден. Открыт полный разбор темы.'));
+    }
+  } catch(error) {
+    if(request===state.request) $('#view-panel').replaceChildren(emptyPanel('!','Не удалось прочитать тему.',error.message,
+      el('button',{class:'button secondary',type:'button',onClick:()=>route()},'Повторить загрузку')));
+  }
 }
 
 $('.skip').addEventListener('click',event=>{event.preventDefault();$('#content').focus();});
 document.querySelectorAll('[data-close]').forEach(button=>button.addEventListener('click',()=>document.getElementById(button.dataset.close).close()));
 $('#method-button').addEventListener('click',()=>$('#method-dialog').showModal());
 function route() {
-  const id=location.hash.slice(1);
   if (!state.data) return;
-  if (!id || id==='home' || id==='content' || id==='archive') renderHome(id==='archive');
-  else if(state.data.topics.some(t=>t.id===id)) {
+  const navigation=decodeRoute(location.hash), id=navigation?.id;
+  if (navigation && (!id || id==='home' || id==='content' || id==='archive')) renderHome(id==='archive');
+  else if (navigation && state.data.topics.some(t=>t.id===id)) {
     const external=safeURL(state.data.topics.find(t=>t.id===id).external_url);
-    if(external) location.replace(external); else selectTopic(id);
+    if(external) location.replace(external+location.hash); else selectTopic(id,navigation);
+  } else {
+    renderHome(); $('#home-panel').prepend(el('p',{role:'status',class:'review-notice'},'Тема по этой ссылке не найдена. Выберите опубликованный разбор.'));
   }
-  else {renderHome();$('#home-panel').prepend(el('p',{role:'status',class:'review-notice'},'Тема по этой ссылке не найдена. Выберите опубликованный разбор.'));}
 }
+
 window.addEventListener('hashchange',route);
-document.querySelectorAll('[role=tab]').forEach(button=>button.addEventListener('click',()=>{state.view=button.dataset.view;renderPanel();}));
+document.querySelectorAll('[role=tab]').forEach(button=>button.addEventListener('click',()=>{if(state.topic) navigate(state.topic+'/'+button.dataset.view);}));
 $('.tabs').addEventListener('keydown',event=>{
   const tabs=[...document.querySelectorAll('[role=tab]')];let index=tabs.indexOf(document.activeElement);
   if (!['ArrowRight','ArrowLeft','Home','End'].includes(event.key)||index<0) return;
